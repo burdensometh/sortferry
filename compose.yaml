@@ -1,0 +1,87 @@
+x-sf-env: &sf-env
+  SORTFERRY_DSN: postgres://sortferry:sortferry_fixture@postgres:5432/sortferry?sslmode=disable
+  SORTFERRY_OBJECTS: http://objects:8091
+  SORTFERRY_CURSOR_KEY: sortferry-isolated-example-key
+  SORTFERRY_SCRATCH: /tmp/sortferry
+
+services:
+  postgres:
+    image: ${SORTFERRY_POSTGRES_IMAGE:-docker.1ms.run/library/postgres:16-alpine}
+    pull_policy: never
+    environment:
+      POSTGRES_USER: sortferry
+      POSTGRES_PASSWORD: sortferry_fixture
+      POSTGRES_DB: sortferry
+    networks: [storage]
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -q -U sortferry -d sortferry"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  objects:
+    build:
+      context: .
+      target: service
+    command: [objects, --addr, "0.0.0.0:8091", --root, /objects]
+    networks: [storage]
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777
+    volumes:
+      - blobs:/objects
+
+  prepare-blobs:
+    image: ${SORTFERRY_POSTGRES_IMAGE:-docker.1ms.run/library/postgres:16-alpine}
+    pull_policy: never
+    user: "0:0"
+    entrypoint: [sh, -euc, "chown 1000:1000 /objects"]
+    volumes:
+      - blobs:/objects
+    network_mode: none
+
+  control:
+    build:
+      context: .
+      target: service
+    command: [serve, --addr, "0.0.0.0:8090", --chunk, "4"]
+    environment: *sf-env
+    networks: [storage]
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objects:
+        condition: service_started
+
+  client:
+    build:
+      context: .
+      target: client
+    environment:
+      <<: *sf-env
+      SORTFERRY_URL: http://control:8090
+    networks: [storage]
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+
+  check:
+    profiles: [verify]
+    build:
+      context: .
+      target: checked
+    network_mode: none
+    command: [go, version]
+
+networks:
+  storage:
+    internal: true
+
+volumes:
+  database:
+  blobs:

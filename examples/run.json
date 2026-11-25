@@ -1,0 +1,8 @@
+{
+  "worker": "edge-a",
+  "request": "request-1",
+  "records": [
+    {"key":"c","payload":"third","quantity":-1},
+    {"key":"a","payload":"first","quantity":2}
+  ]
+}

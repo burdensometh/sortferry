@@ -1,0 +1,6 @@
+.git
+.verification-*
+.author-probes
+checksums.log
+var
+bin
