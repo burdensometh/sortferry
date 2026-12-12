@@ -25,6 +25,8 @@ compose restart objects control
 compose run --rm --no-deps client /opt/sortferry/scenario.py --resume
 compose exec -T postgres createdb -U sortferry sortferry_model
 compose run --rm --no-deps -T -e 'SORTFERRY_DSN=postgres://sortferry:sortferry_fixture@postgres:5432/sortferry_model?sslmode=disable' client /opt/sortferry/model_smoke.py --binary /usr/local/bin/sortferry
+compose exec -T postgres createdb -U sortferry sortferry_follow
+compose run --rm --no-deps -T -e 'SORTFERRY_DSN=postgres://sortferry:sortferry_fixture@postgres:5432/sortferry_follow?sslmode=disable' client /opt/sortferry/follow_smoke.py --binary /usr/local/bin/sortferry
 if [ "$#" -gt 0 ]; then
   compose run --rm --no-deps -T -v "$PWD/.author-probes:/author:ro" client /author/"$1"
 fi

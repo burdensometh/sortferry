@@ -33,6 +33,13 @@ func (s *Store) Leaves(ctx context.Context, name string, ids []int64) ([]Leaf, e
 	return listLeaves(ctx, s.pool, name, ids)
 }
 
+// SealedLeaves returns every sealed leaf for a lane in ascending ID order. It
+// is the logical source set a follow or late stream merges, so newly sealed
+// leaves are picked up without re-pinning a physical generation.
+func (s *Store) SealedLeaves(ctx context.Context, name string) ([]Leaf, error) {
+	return listLeaves(ctx, s.pool, name, nil)
+}
+
 func listLeaves(ctx context.Context, db reader, name string, ids []int64) ([]Leaf, error) {
 	if ids == nil {
 		rows, err := db.Query(ctx, "SELECT "+leafColumns+" FROM sf_leaves WHERE lane=$1 ORDER BY id", name)

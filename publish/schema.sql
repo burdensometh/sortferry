@@ -73,3 +73,15 @@ CREATE TABLE IF NOT EXISTS sf_pins (
 );
 
 CREATE INDEX IF NOT EXISTS sf_pins_expiry ON sf_pins(expires_at);
+
+CREATE TABLE IF NOT EXISTS sf_consumers (
+    lane text NOT NULL REFERENCES sf_lanes(name),
+    name text NOT NULL,
+    boundary_key text NOT NULL,
+    boundary_leaf bigint NOT NULL,
+    boundary_offset bigint NOT NULL,
+    base_generation bigint NOT NULL REFERENCES sf_generations(id),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (lane, name)
+);
+

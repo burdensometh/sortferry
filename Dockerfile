@@ -23,6 +23,7 @@ COPY --from=app /out/sortferry /usr/local/bin/sortferry
 COPY ops/scenario.py /opt/sortferry/scenario.py
 COPY ops/driver.py /opt/sortferry/driver.py
 COPY ops/model_smoke.py /opt/sortferry/model_smoke.py
+COPY ops/follow_smoke.py /opt/sortferry/follow_smoke.py
 USER 1000:1000
 WORKDIR /tmp
 ENTRYPOINT ["python3", "-B"]

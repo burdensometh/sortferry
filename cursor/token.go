@@ -10,14 +10,29 @@ import (
 	"strings"
 
 	"sortferry/publish"
+	"sortferry/stableorder"
+)
+
+// Continuation modes. An empty mode is the original pinned page token.
+const (
+	ModePage   = ""
+	ModeFollow = "follow"
+	ModeLate   = "late"
 )
 
 type Position struct {
-	Ticket string `json:"ticket"`
-	Page   int    `json:"page"`
-	Offset int    `json:"offset"`
+	Ticket string `json:"ticket,omitempty"`
+	Page   int    `json:"page,omitempty"`
+	Offset int    `json:"offset,omitempty"`
 	Low    string `json:"low,omitempty"`
 	High   string `json:"high,omitempty"`
+
+	// Follow and late continuations carry the consumer and the mark of the
+	// last record already returned. They are not tied to a physical
+	// generation, so they keep working across a route change.
+	Consumer string            `json:"consumer,omitempty"`
+	Mode     string            `json:"mode,omitempty"`
+	Last     *stableorder.Mark `json:"last,omitempty"`
 }
 
 type Codec struct {
@@ -84,8 +99,25 @@ func (c Codec) Decode(token string) (Position, error) {
 }
 
 func (p Position) validate() error {
-	if !publish.ValidLabel(p.Ticket) || p.Page < 0 || p.Offset < 0 || !validRange(p.Low, p.High) {
+	if p.Page < 0 || p.Offset < 0 {
 		return errors.New("invalid cursor position")
+	}
+	if p.Last != nil && !p.Last.Valid() {
+		return errors.New("invalid cursor mark")
+	}
+	switch p.Mode {
+	case ModePage:
+		if !publish.ValidLabel(p.Ticket) || !validRange(p.Low, p.High) ||
+			p.Consumer != "" || p.Last != nil {
+			return errors.New("invalid cursor position")
+		}
+	case ModeFollow, ModeLate:
+		if !publish.ValidLabel(p.Consumer) || p.Ticket != "" || p.Page != 0 || p.Offset != 0 ||
+			p.Low != "" || p.High != "" || p.Last == nil {
+			return errors.New("invalid follow or late continuation")
+		}
+	default:
+		return errors.New("unknown cursor mode")
 	}
 	return nil
 }
