@@ -61,6 +61,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/lanes/{lane}/audit", s.wrap(http.StatusOK, s.audit))
 	mux.HandleFunc("GET /v1/lanes/{lane}/reconcile", s.wrap(http.StatusOK, s.reconcile))
 	mux.HandleFunc("GET /v1/lanes/{lane}/compare", s.wrap(http.StatusOK, s.compareGenerations))
+	mux.HandleFunc("GET /v1/lanes/{lane}/member-order", s.wrap(http.StatusOK, s.memberOrder))
 	mux.HandleFunc("GET /v1/lanes/{lane}/export", s.export)
 	mux.HandleFunc("GET /v1/objects", s.wrap(http.StatusOK, s.inventory))
 	mux.HandleFunc("POST /v1/collect", s.wrap(http.StatusOK, s.collect))

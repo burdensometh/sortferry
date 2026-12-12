@@ -79,6 +79,50 @@ def require(condition, details):
         raise RuntimeError(f"business check failed: {details}")
 
 
+def equal_key_order():
+    """Equal keys follow batch seal order on both routes; pinned tickets keep the old order."""
+    from driver import activate, all_rows, audit, build, first, http, lane, next_page, route, row
+    from driver import submit, url
+
+    name = "ties-" + secrets.token_hex(6)
+    lane(name, 2)
+    batches = {
+        "writer-a": [row("k", "a1"), row("k", "a2"), row("m", "a3")],
+        "writer-b": [row("k", "b1"), row("z", "b2")],
+        "writer-c": [row("k", "c1")],
+        "writer-d": [row("k", "d1")],
+    }
+    sealed = {worker: submit(name, worker, rows) for worker, rows in batches.items()}
+    old = build(name, owner="legacy-worker")
+    old_keys = [r["payload"] for r in all_rows(name, generation=old["id"], limit=2) if r["key"] == "k"]
+    require(old_keys == ["a1", "a2", "b1", "c1", "d1"], old_keys)
+    # Equal keys span pages; the pinned ticket must finish the original order.
+    pinned = first(name, limit=3)
+    require([r["payload"] for r in pinned["records"]] == ["a1", "a2", "b1"], pinned["records"])
+    # Another batch with the same key arrives after the legacy build.
+    late = submit(name, "writer-e", [row("k", "e1")])
+    route(name, "segmented")
+    prepared = build(name, owner="segmented-worker", publish=False)
+    require(late["id"] in prepared["leaves"], prepared["leaves"])
+    common = [sealed[worker]["id"] for worker in ("writer-a", "writer-b", "writer-c", "writer-d")]
+    # Pre-go-live: the ready candidate must not reorder common members.
+    pre = http("GET", url(name, "member-order") + f"?build={prepared['id']}")
+    require(pre["matching"] and pre["members"] == 7 and pre["common_leaves"] == common, pre)
+    new = activate(prepared["id"])
+    new_keys = [r["payload"] for r in all_rows(name, generation=new["id"], limit=2) if r["key"] == "k"]
+    require(new_keys == ["a1", "a2", "b1", "c1", "d1", "e1"], new_keys)
+    post = http("GET", url(name, "member-order") + f"?left={old['id']}&right={new['id']}")
+    require(post["matching"] and post["differing_groups"] == 0, post)
+    tail = next_page(name, pinned["next"], limit=10)
+    require(tail["generation"] == old["id"], tail)
+    require([r["payload"] for r in tail["records"]] == ["c1", "d1", "a3", "b2"], tail["records"])
+    report = audit(name, new["id"])
+    require(report["healthy"], report)
+    return {"lane": name, "legacy_generation": old["id"], "segmented_generation": new["id"],
+            "pre_publish_matching": pre["matching"], "post_publish_matching": post["matching"],
+            "common_members": pre["members"], "pinned_tail": [r["payload"] for r in tail["records"]]}
+
+
 def exercise():
     from driver import activate, all_rows, audit, build, first, http, lane, next_page, route, row
     from driver import submit, url
@@ -116,6 +160,7 @@ def exercise():
             pinned_after)
     report = audit(name, new["id"])
     require(report["healthy"] and report["checked_rows"] == 6, report)
+    ties = equal_key_order()
     print(json.dumps({
         "marker": "SORTFERRY_MODEL_SMOKE",
         "uid": os.getuid(),
@@ -130,6 +175,7 @@ def exercise():
         "pinned_keys": keys(pinned_after["records"]),
         "checked_rows": report["checked_rows"],
         "page_object": new["pages"][0]["id"],
+        "equal_key_order": ties,
     }, sort_keys=True), flush=True)
 
 

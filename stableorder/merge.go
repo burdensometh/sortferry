@@ -21,7 +21,12 @@ type streamHeap []mergeItem
 func (h streamHeap) Len() int { return len(h) }
 
 func (h streamHeap) Less(i, j int) bool {
-	if order := KeyOrder(h[i].record, h[j].record); order != 0 {
+	// Equal keys are ordered by batch seal order (origin leaf) and then by the
+	// record's position within its batch (origin offset), so every route emits
+	// equal-key runs in the order the batches were sealed. The stream index
+	// only breaks ties between records that share the same origin, keeping the
+	// heap order total and deterministic.
+	if order := SourceOrder(h[i].record, h[j].record); order != 0 {
 		return order < 0
 	}
 	return h[i].index < h[j].index
