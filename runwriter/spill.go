@@ -48,6 +48,30 @@ func (w Writer) Write(ctx context.Context, leaf int64, entries []stableorder.Inp
 	}
 	defer os.RemoveAll(root)
 	metrics := IO{Records: int64(len(rows))}
+	if sortReady(rows) {
+		// The batch is already in stable key order (a single swapped adjacent
+		// pair was repaired in place), so one sequential pass writes the leaf
+		// run and no merge pass has to read the batch back from scratch.
+		name, enc, err := writeTemp(root, func(enc *stableorder.Encoder) error {
+			for i, record := range rows {
+				if i%w.ChunkRows == 0 {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+				}
+				if err := enc.Write(record); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return Descriptor{}, metrics, err
+		}
+		metrics.Spills++
+		metrics.SpillWrite += enc.Bytes()
+		return w.store(ctx, name, enc, metrics)
+	}
 	var chunks []string
 	for start := 0; start < len(rows); start += w.ChunkRows {
 		if err := ctx.Err(); err != nil {
@@ -99,6 +123,12 @@ func (w Writer) Write(ctx context.Context, leaf int64, entries []stableorder.Inp
 		return Descriptor{}, metrics, err
 	}
 	metrics.SpillPasses++
+	return w.store(ctx, name, enc, metrics)
+}
+
+// store uploads a finished temporary run as the leaf object and completes the
+// I/O receipt for it.
+func (w Writer) store(ctx context.Context, name string, enc *stableorder.Encoder, metrics IO) (Descriptor, IO, error) {
 	file, err := os.Open(name)
 	if err != nil {
 		return Descriptor{}, metrics, err
@@ -113,6 +143,33 @@ func (w Writer) Write(ctx context.Context, leaf int64, entries []stableorder.Inp
 	}
 	metrics.OutputBytes = object.Bytes
 	return Descriptor{Object: object, Bounds: enc.Bounds()}, metrics, nil
+}
+
+// sortReady reports whether rows is already in stable key order. When the only
+// disorder is one swapped adjacent pair, it swaps the pair back in place and
+// reports true: that pair has distinct keys, so the repaired sequence is the
+// unique stable order and every equal-key group keeps its input order.
+func sortReady(rows []stableorder.Record) bool {
+	descent := -1
+	for i := 0; i+1 < len(rows); i++ {
+		if stableorder.KeyOrder(rows[i], rows[i+1]) > 0 {
+			if descent >= 0 {
+				return false
+			}
+			descent = i
+		}
+	}
+	if descent < 0 {
+		return true
+	}
+	if descent > 0 && stableorder.KeyOrder(rows[descent-1], rows[descent+1]) > 0 {
+		return false
+	}
+	if descent+2 < len(rows) && stableorder.KeyOrder(rows[descent], rows[descent+2]) > 0 {
+		return false
+	}
+	rows[descent], rows[descent+1] = rows[descent+1], rows[descent]
+	return true
 }
 
 func writeTemp(root string, fill func(*stableorder.Encoder) error) (_ string, _ *stableorder.Encoder, err error) {
